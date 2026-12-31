@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>NVN Caption Checker</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%231d5fd1'/><path d='M3 11h10M5 8h6' stroke='white' stroke-width='2'/></svg>">
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--dim:#5d6673;--line:#dfe3e8;--go:#1d5fd1;--goink:#fff;--pick:#e8effb;
+--bad:#b3261e;--badbg:#fdeceb;--ask:#855700;--askbg:#fff4dc;--ok:#1c6b3a;--okbg:#e4f4ea;accent-color:var(--go)}
+@media(prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2126;--ink:#e8ebef;--dim:#9aa4b1;--line:#333a42;--go:#7fb0ff;
+--goink:#0d1a30;--pick:#22314a;--bad:#ff8f87;--badbg:#3a1f1e;--ask:#f0c066;--askbg:#362b14;--ok:#7fd6a0;--okbg:#17301f}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Helvetica,Arial,sans-serif;text-transform:uppercase;
+letter-spacing:.02em;display:grid;grid-template-columns:320px minmax(0,1fr)}
+button,select,input,textarea{font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--dim)}
+button:disabled{opacity:.5;cursor:default}
+button.main{background:var(--go);border-color:var(--go);color:var(--goink);font-weight:700;font-size:15px}
+button.plain{border:0;background:none;padding:4px 6px;color:var(--go)}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+select,input[type=text],textarea{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 8px;width:100%}
+.dim{color:var(--dim)}.small{font-size:12px}
+aside{border-right:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:0;height:100vh}
+aside header{padding:16px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+aside header .plain{font-size:12px;padding-right:0}
+h1{font-size:16px;margin:0;border-left:4px solid var(--go);padding-left:9px;line-height:1.25}
+.add{padding:0 16px 12px;display:flex;gap:8px}.add button{flex:1}
+#list{flex:1;overflow:auto;margin:0;padding:0 8px;list-style:none;border-top:1px solid var(--line)}
+#list li{position:relative;margin:6px 0}
+#list .open{display:block;width:100%;text-align:left;border:0;border-left:4px solid transparent;background:none;padding:9px 34px 9px 8px;border-radius:6px}
+#list .open:hover{background:var(--bg)}
+#list .open[aria-current=true]{background:var(--pick);border-left-color:var(--go)}
+#list .name{overflow-wrap:anywhere;font-weight:700}
+#list .x{position:absolute;right:4px;top:6px;border:0;background:none;color:var(--dim);padding:2px 8px;font-size:17px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:9px;margin:3px 5px 0 0}
+.pill.bad{background:var(--badbg);color:var(--bad)}.pill.ask{background:var(--askbg);color:var(--ask)}
+.pill.ok{background:var(--okbg);color:var(--ok)}
+.bar{height:5px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--go);transition:width .4s}
+.controls{border-top:1px solid var(--line);padding:12px 16px 16px;display:grid;gap:10px}
+.controls label{display:grid;gap:4px;font-size:12px}
+.controls select,.controls label button{font-size:14px}
+.row{display:flex;gap:8px}.row>.main{flex:1}
+#pane{display:flex;flex-direction:column;height:100vh;min-width:0}
+#topbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line)}
+#topbar h2{font-size:18px;margin:0;overflow-wrap:anywhere;flex:1 1 240px}
+main{flex:1;min-height:0;overflow:auto;padding:16px 24px 30px}
+footer{text-align:right;font-size:11px;color:var(--dim);padding:6px 24px 8px;border-top:1px solid var(--line)}
+.note{padding:10px 14px;border-radius:8px;margin:0 0 12px;background:var(--askbg);color:var(--ask)}
+.note.bad{background:var(--badbg);color:var(--bad)}
+.cols{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr);gap:22px;align-items:start}
+.player{position:sticky;top:0}
+.player video,.player img{width:100%;max-height:calc(100vh - 200px);object-fit:contain;background:#000;border-radius:10px;display:block}
+.player button{margin-top:8px;width:100%}
+h3{font-size:15px;margin:0 0 10px}h3:not(:first-child){margin-top:26px}
+.flag{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 10px;cursor:pointer}
+.flag:hover{border-color:var(--dim)}
+.flag.on{border-color:var(--go);box-shadow:0 0 0 1px var(--go)}
+.flag.fine{opacity:.65}
+.flag .time{border:0;background:none;padding:0;color:var(--go);font-weight:700;font-variant-numeric:tabular-nums}
+.flag .shown{font-size:18px;font-weight:700;margin:4px 0;overflow-wrap:anywhere}
+.flag p{margin:3px 0}
+mark{background:var(--badbg);color:var(--bad);padding:0 5px;border-radius:4px}
+.review mark{background:var(--askbg);color:var(--ask)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.acts [aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+details{margin-top:26px}summary{cursor:pointer;font-weight:700;font-size:15px;margin-bottom:8px}
+table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line);font-size:13px}
+td{text-align:left;padding:6px 10px;border-top:1px solid var(--line);vertical-align:top}
+td .plain{padding:0;font-variant-numeric:tabular-nums}
+.empty{max-width:480px;margin:14vh auto 0;text-align:center}.empty h2{font-size:20px;margin:0 0 6px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;width:min(560px,94vw)}
+dialog::backdrop{background:#0009}dialog h2{font-size:17px;margin:0 0 14px}
+dialog label{display:grid;gap:4px;margin-bottom:14px}dialog .check{display:flex;gap:8px;align-items:center}
+dialog textarea{height:210px;resize:vertical}dialog .row{justify-content:flex-end;margin-top:14px}dialog .row>.main{flex:none}
+#toast{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;
+border-radius:8px;max-width:90vw;z-index:9}
+#drop{position:fixed;inset:0;background:#1d5fd1e6;color:#fff;display:grid;place-items:center;font-size:24px;font-weight:700;z-index:8;pointer-events:none}
+@media(max-width:820px){html,body{height:auto}body{display:block}aside,#pane{height:auto}aside{border-right:0;border-bottom:1px solid var(--line)}
+#list{max-height:34vh}main{overflow:visible;padding:16px}#topbar{padding:14px 16px}}
+@media(max-width:560px){.cols{grid-template-columns:1fr}.player{position:static}.player video,.player img{max-height:52vh}}
+</style>
+</head>
+<body>
+<aside>
+  <header><h1>NVN Caption Checker</h1><button class="plain" id="settingsBtn">Settings</button></header>
+  <div class="add"><button id="addFiles">Add clips</button><button id="addFolder">Add folder</button></div>
+  <ul id="list" aria-label="Clips"></ul>
+  <div class="controls">
+    <label>Glossary
+      <span class="row"><select id="glossary"></select><button id="editGlossary">Edit</button></span></label>
+    <div class="row"><button class="main" id="check">Check clips</button><button id="stop">Stop</button></div>
+    <button id="fixAll">Fix list for all clips</button>
+  </div>
+</aside>
+<div id="pane">
+<div id="topbar"><h2 id="clipName"></h2>
+  <button id="fixOne">Fix list</button><button id="report">Open report</button><button id="clear">Clear clips</button></div>
+<main id="main">
+  <div id="notices"></div>
+  <div class="empty" id="empty"><h2>Add your clips to start</h2>
+    <p class="dim">Use Add clips, or drag videos anywhere onto this page. Your videos are never changed or uploaded.</p></div>
+  <div id="view" hidden></div>
+</main>
+<footer>Developed by Sirjan</footer>
+</div>
+
+<dialog id="settingsBox"><h2>Settings</h2>
+  <label>Language checker
+    <select id="checker"><option value="ollama">Ollama (on this computer)</option><option value="claude">Claude (sends text to Anthropic)</option><option value="none">None</option></select></label>
+  <label class="check"><input type="checkbox" id="audio"> Compare captions with the audio</label>
+  <p class="dim small">Changes apply to the next check.</p>
+  <p class="small" id="score"></p>
+  <div class="row"><button data-close>Close</button></div></dialog>
+
+<dialog id="glossaryBox"><h2 id="glossaryTitle"></h2>
+  <label><span>Brand and people's names, one per line, spelled the way captions should show them</span><textarea id="glossaryText" spellcheck="false"></textarea></label>
+  <div class="row"><button id="newGlossary" style="margin-right:auto">New glossary</button><button data-close>Cancel</button><button class="main" id="saveGlossary">Save</button></div></dialog>
+
+<dialog id="nameBox"><form method="dialog"><h2 id="nameTitle"></h2>
+  <label><span id="nameHelp"></span><input type="text" id="nameInput" autocomplete="off" spellcheck="false"></label>
+  <div class="row"><button type="button" data-close>Cancel</button><button class="main" id="nameOk">Add</button></div></form></dialog>
+
+<dialog id="fixBox"><h2>Fix list</h2><p id="fixInfo" class="dim"></p><textarea id="fixText" readonly aria-label="Fix list"></textarea>
+  <div class="row"><button data-close>Close</button><button class="main" id="copyFix">Copy</button></div></dialog>
+<dialog id="clearBox"><h2>Clear all clips?</h2>
+  <p>This removes every clip from the list, with its results and your answers. Your own videos and the saved reports stay where they are.</p>
+  <div class="row"><button data-close>Cancel</button><button class="main" id="clearOk">Clear clips</button></div></dialog>
+<div id="drop" hidden>Drop clips to add them</div>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const TOKEN = "__TOKEN__", $ = id => document.getElementById(id);
+let S = null, open_ = null, D = null, flagOn = null, seen = {}, timer, stopAt = null;
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids.filter(k => k !== null && k !== ""));
+  return e;
+}
+function toast(text) {
+  $("toast").textContent = text; $("toast").hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").hidden = true, 5000);
+}
+async function api(path, body, raw) {
+  let r;
+  try {
+    r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "X-Token": TOKEN }, body: raw ? body : JSON.stringify(body) });
+  } catch { throw new Error("NVN Caption Checker isn't running. Start it again, then reload this page."); }
+  if (r.status === 403) { location.reload(); throw new Error("Reloading the page."); }
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+const tryIt = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+// ---------------------------------------------------------------- clip list
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    S = await api("/api/state");
+    offline(false); drawList();
+    const c = S.clips.find(c => c.id === open_);
+    if (open_ && !c) { open_ = null; D = null; drawView(); }
+    // A check finished: show its new result.
+    for (const x of S.clips) {
+      const done = seen[x.id] && !x.status;
+      seen[x.id] = x.status;
+      if (done && (x.id === open_ || !open_ && x.summary)) await openClip(x.id);
+    }
+  } catch (e) { S ? offline(true) : toast(e.message); }
+  timer = setTimeout(refresh, S && S.busy ? 800 : 3000);
+}
+function offline(yes) {
+  if (yes === !!offline.on) return;
+  offline.on = yes;
+  if (yes) $("notices").replaceChildren(el("div", { className: "note bad" }, "NVN Caption Checker isn't running. Start it again and this page will carry on."));
+  else notices();
+}
+function status(c) {
+  if (c.status === "checking" || c.status === "stopping") return el("div", { className: "small dim" },
+    c.status === "stopping" ? "Stopping…" : `${Math.round(c.progress * 100)}%, ${c.stage}`,
+    el("div", { className: "bar" }, el("i", { style: `width:${c.progress * 100}%` })));
+  if (c.status === "waiting") return el("div", { className: "small dim" }, "Waiting");
+  if (c.error) return el("div", { className: "small", style: "color:var(--bad)" }, c.error);
+  if (!c.summary) return el("div", { className: "small dim" }, "Not checked yet");
+  const s = c.summary, box = el("div", { className: "small" });
+  if (s.problems) box.append(el("span", { className: "pill bad" }, plural(s.problems, "problem")));
+  if (s.review) box.append(el("span", { className: "pill ask" }, `${s.review} to review`));
+  if (s.failed.length) box.append(el("span", { className: "pill bad" }, "A check failed"));
+  if (!box.children.length) box.append(el("span", { className: "pill ok" }, "Nothing found"));
+  return box;
+}
+function drawList() {
+  const sig = JSON.stringify([S.clips, open_]);
+  if (sig !== drawList.sig) {
+    drawList.sig = sig;
+    const focus = document.activeElement?.dataset?.focus;
+    $("list").replaceChildren(...S.clips.map(c => el("li", {},
+      el("button", { className: "open", title: c.path, ariaCurrent: String(c.id === open_), "data-focus": "o" + c.id, onclick: tryIt(() => openClip(c.id)) },
+        el("div", { className: "name" }, c.name), status(c)),
+      c.status ? "" : el("button", { className: "x", title: "Remove from the list", ariaLabel: `Remove ${c.name} from the list`, "data-focus": "x" + c.id,
+        onclick: tryIt(async () => { await api("/api/remove", { id: c.id }); await refresh(); }) }, "×"))));
+    if (focus) document.querySelector(`[data-focus="${focus}"]`)?.focus();
+  }
+  $("empty").hidden = !!S.clips.length && !!open_ ;
+  if (!S.clips.length) $("empty").replaceChildren(el("h2", {}, "Add your clips to start"),
+    el("p", { className: "dim" }, "Use Add clips, or drag videos anywhere onto this page. Your videos are never changed or uploaded."));
+  else if (!open_) $("empty").replaceChildren(el("h2", {}, S.busy ? "Checking your clips" : "Ready"),
+    el("p", { className: "dim" }, S.busy ? "The first result opens here when it is done." : "Press Check clips, or choose a clip that has been checked."));
+  const fresh = S.clips.filter(c => !c.summary && !c.status).length;
+  const free = S.clips.some(c => !c.status);
+  $("check").textContent = S.busy && !free ? "Checking…" : fresh || !S.clips.length ? "Check clips" : "Check all again";
+  $("check").disabled = !free;
+  $("stop").disabled = !S.busy;
+  $("fixAll").disabled = !S.clips.some(c => c.summary);
+  const now = S.clips.find(c => c.id === open_);
+  $("clipName").textContent = now ? now.name : "";
+  $("fixOne").hidden = $("report").hidden = !now || !D;
+  $("clear").disabled = !S.clips.length || S.busy;
+  $("clear").title = S.busy ? "Press Stop first" : "Remove every clip from the list";
+  const g = JSON.stringify(S.glossaries);
+  if (g !== drawList.g) { drawList.g = g; $("glossary").replaceChildren(...S.glossaries.map(n => el("option", { value: n }, n))); }
+  if (document.activeElement !== $("glossary")) $("glossary").value = S.settings.glossary;
+  $("checker").value = S.settings.checker; $("audio").checked = S.settings.audio;
+}
+async function notices() {
+  try {
+    $("notices").replaceChildren(...(await api("/api/notices")).map(t => el("div", { className: "note" }, t)));
+  } catch { }
+}
+
+// ---------------------------------------------------------------- one clip
+async function openClip(id) {
+  const d = await api("/api/clip/" + id);
+  open_ = id; D = d; flagOn = null; stopAt = null;
+  drawList.sig = ""; drawList(); drawView();
+  $("main").scrollTop = 0;
+}
+function drawView() {
+  const c = S.clips.find(c => c.id === open_), v = $("view");
+  v.hidden = !c;
+  if (!c) return v.replaceChildren();
+  if (!D) return v.replaceChildren(
+    el("p", { className: "dim" }, c.status ? "The result shows here when the check is done." : "This clip has not been checked yet."),
+    c.status ? "" : el("button", { className: "main", onclick: tryIt(() => check([c.id])) }, "Check this clip"));
+  const notes = [];
+  if (D.gone) notes.push(["bad", "The video is no longer where it was, so it can't be played. The screenshots still work."]);
+  if (D.changed) notes.push(["", "The video has changed since this check. Press Check all again for a fresh result."]);
+  // Steps that stopped for the same reason share one message.
+  const groups = new Map();
+  for (const s of D.steps) if (s.state !== "ok") {
+    const why = s.detail.replace(/ \(<.*>\)$/, "").replace(/\.$/, ""), k = s.state + why;
+    groups.has(k) ? groups.get(k).names.push(s.name) : groups.set(k, { state: s.state, why, names: [s.name] });
+  }
+  for (const g of groups.values()) notes.push(g.state === "failed"
+    ? ["bad", `Did not run: ${g.names.join(", ")}. Reason: ${g.why}. Mistakes this would find may be missing.`]
+    : ["", `Skipped: ${g.names.join(", ")}. Reason: ${g.why}.`]);
+  const player = el("div", { className: "player" });
+  const problems = D.flags.filter(f => f.level === "problem"), review = D.flags.filter(f => f.level !== "problem");
+  const flags = el("div");
+  if (D.captions.length) flags.append(
+    el("h3", {}, "Problems"), ...(problems.length ? problems.map(card) : [el("p", { className: "dim" }, "None found.")]),
+    el("h3", {}, "Needs review"), ...(review.length ? review.map(card) : [el("p", { className: "dim" }, "Nothing to review.")]),
+    el("details", {}, el("summary", {}, `Every caption read (${D.captions.length})`),
+      el("table", {}, el("tbody", {}, ...D.captions.map(k => el("tr", {},
+        el("td", {}, el("button", { className: "plain", onclick: () => jump(k.mid) }, k.time)), el("td", {}, k.text),
+        el("td", { className: "dim" }, [k.level === "problem" ? "Problem." : k.level ? "Needs review." : "", k.note].filter(Boolean).join(" ")))))))
+  );
+  flags.append(el("details", {}, el("summary", {}, "Checks"), el("table", {}, el("tbody", {}, ...D.steps.map(s => el("tr", {},
+    el("td", {}, s.name), el("td", {}, { ok: "Ran", failed: "Did not run", skipped: "Skipped" }[s.state]), el("td", { className: "dim" }, s.detail)))))));
+  v.replaceChildren(
+    el("p", { className: "dim small", style: "margin:0 0 14px" },
+      `${D.captions.length} captions read in ${D.seconds} seconds. ${D.glossary} glossary. Times are seconds:frames${D.fps ? ` at ${D.fps} per second` : ""}.`),
+    ...notes.map(([k, t]) => el("div", { className: "note " + k }, t)),
+    el("div", { className: "cols" }, player, flags));
+  if (D.gone) return still();
+  const video = el("video", { id: "video", controls: true, preload: "auto", playsInline: true, src: "/video/" + c.id });
+  video.addEventListener("error", still);
+  video.addEventListener("timeupdate", () => { if (stopAt !== null && video.currentTime >= stopAt) { stopAt = null; video.pause(); } });
+  video.addEventListener("loadedmetadata", () => { if (!video.videoWidth) still(); });   // sound only: the picture can't be shown
+  player.append(video, el("button", { id: "part", disabled: true, onclick: playPart }, "Play this part"));
+  const first = D.flags.find(f => f.level === "problem") || D.flags[0];
+  if (first) choose(first, false);
+}
+function still() {
+  // The browser can't play this file, so show the screenshots.
+  const p = document.querySelector(".player");
+  if (!p || p.dataset.still) return;
+  p.dataset.still = 1;
+  p.replaceChildren(el("img", { id: "still", alt: "Frame showing the caption", hidden: true }),
+    el("p", { className: "dim small" }, D.gone ? "The video file is missing." : "This browser can't play this kind of video, so screenshots are shown."));
+  const f = D.flags.find(f => f.key === flagOn) || D.flags[0];
+  if (f) choose(f, false);
+}
+function jump(t) {
+  const v = $("video");
+  stopAt = null;
+  if (!v) return;
+  v.pause();
+  if (v.readyState) v.currentTime = t; else v.addEventListener("loadedmetadata", () => v.currentTime = t, { once: true });
+}
+function choose(f, scroll = true) {
+  flagOn = f.key;
+  document.querySelectorAll(".flag").forEach(x => x.classList.toggle("on", x.dataset.key === f.key));
+  if ($("part")) $("part").disabled = false;
+  const img = $("still");
+  if (img) { img.hidden = !f.shot; if (f.shot) img.src = `/shot/${open_}/${f.shot}`; }
+  jump(f.mid);
+  if (scroll && innerWidth <= 560) document.querySelector(".player").scrollIntoView({ behavior: "smooth" });
+}
+function playPart() {
+  const f = D.flags.find(f => f.key === flagOn), v = $("video");
+  if (!f || !v) return;
+  v.currentTime = Math.max(0, f.start - 1.5); stopAt = f.end + .7; v.play();
+}
+function card(f) {
+  const shown = el("div", { className: "shown" });
+  f.shown.forEach((line, i) => {
+    if (i) shown.append(" / ");
+    line.forEach((w, j) => shown.append(j ? " " : "", w.bad ? el("mark", {}, w.t) : w.t));
+  });
+  const box = el("div", { className: `flag ${f.level} ${f.answer}`, "data-key": f.key, onclick: e => { if (!e.target.closest(".acts")) choose(f); } });
+  const say = (value, text) => el("button", { ariaPressed: String(f.answer === value), onclick: tryIt(async () => {
+    const v = f.answer === value ? "" : value;
+    await api("/api/answer", { id: open_, key: f.key, value: v });
+    f.answer = v;
+    const fresh = card(f); fresh.classList.toggle("on", f.key === flagOn);
+    box.replaceWith(fresh); fresh.querySelector(`.acts button:nth-child(${value === "typo" ? 1 : 2})`).focus();
+  }) }, text);
+  box.append(el("button", { className: "time", title: "Show this moment" }, `${f.from} to ${f.to}`), shown,
+    ...f.why.map(w => el("p", {}, w)), f.hint ? el("p", { className: "dim" }, "Possibly meant: " + f.hint) : "",
+    el("div", { className: "acts" }, say("typo", "Real typo"), say("fine", "Not a typo"),
+      /spelling|name|audio/.test(f.kind) && !/^$|nothing|^\W*$/.test(f.word) && f.word.split(" ").length <= 4
+        ? el("button", { className: "plain", onclick: tryIt(() => addName(f)) }, "Add to glossary") : ""));
+  return box;
+}
+async function addName(f) {
+  const name = S.settings.glossary;
+  const word = await ask("Add to glossary", `This goes into the ${name} glossary. Spell it the way captions should show it.`, f.word.replace(/^[^\w]+|[^\w]+$/g, ""), "Add");
+  if (!word) return;
+  await api("/api/glossary/add", { name, word });
+  toast(`Added “${word}”. It counts from the next check.`);
+}
+
+// ---------------------------------------------------------------- actions
+async function check(ids) { await api("/api/check", { ids }); notices(); await refresh(); drawView(); }
+$("check").onclick = tryIt(() => {
+  const free = S.clips.filter(c => !c.status), fresh = free.filter(c => !c.summary);
+  return check((fresh.length ? fresh : free).map(c => c.id));
+});
+$("fixOne").onclick = tryIt(() => fixList([open_]));
+$("report").onclick = () => window.open("/report/" + open_, "_blank");
+$("clear").onclick = () => $("clearBox").showModal();
+$("clearOk").onclick = tryIt(async () => { $("clearBox").close(); await api("/api/clear", {}); open_ = null; D = null; seen = {}; await refresh(); drawView(); toast("All clips cleared."); });
+$("stop").onclick = tryIt(async () => { await api("/api/stop", {}); await refresh(); });
+const pick = kind => tryIt(async () => {
+  toast("Choose in the window that opens.");
+  const r = await api("/api/pick", { kind });
+  $("toast").hidden = true;
+  if (r.problem) toast(r.problem);
+  await refresh();
+});
+$("addFiles").onclick = pick("files"); $("addFolder").onclick = pick("folder");
+$("fixAll").onclick = tryIt(() => fixList(S.clips.map(c => c.id)));
+async function fixList(ids) {
+  const r = await api("/api/fixlist?" + ids.map(i => "id=" + i).join("&"));
+  $("fixInfo").textContent = (r.count ? `${plural(r.count, "caption")} you marked as a real typo.` : "Mark flags as “Real typo” and they appear here.")
+    + (r.open ? ` ${plural(r.open, "flag")} not answered yet.` : "");
+  $("fixText").value = r.text; $("copyFix").disabled = !r.text; $("fixBox").showModal();
+}
+$("copyFix").onclick = async () => {
+  try { await navigator.clipboard.writeText($("fixText").value); } catch { $("fixText").select(); document.execCommand("copy"); }
+  $("fixBox").close(); toast("Copied.");
+};
+const setting = d => tryIt(async () => { try { await api("/api/settings", d()); } finally { await refresh(); notices(); } });
+$("glossary").onchange = setting(() => ({ glossary: $("glossary").value }));
+$("checker").onchange = setting(() => ({ checker: $("checker").value }));
+$("audio").onchange = setting(() => ({ audio: $("audio").checked }));
+$("settingsBtn").onclick = tryIt(async () => {
+  const { problem: p, review: r } = await api("/api/score");
+  $("score").textContent = p[1] + r[1] ? `Your answers so far: ${p[0]} of ${p[1]} problems and ${r[0]} of ${r[1]} review items were real typos.`
+    : "Mark flags as “Real typo” or “Not a typo” to see here how accurate the checks are.";
+  $("settingsBox").showModal();
+});
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+let editing;
+$("editGlossary").onclick = tryIt(async () => {
+  editing = S.settings.glossary;
+  $("glossaryText").value = (await api("/api/glossary?name=" + encodeURIComponent(editing))).text;
+  $("glossaryTitle").textContent = editing + " glossary"; $("glossaryBox").showModal();
+});
+$("saveGlossary").onclick = tryIt(async () => {
+  await api("/api/glossary", { name: editing, text: $("glossaryText").value });
+  $("glossaryBox").close(); toast("Saved. It counts from the next check.");
+});
+$("newGlossary").onclick = tryIt(async () => {
+  const name = await ask("New glossary", "For example, the client's name.", "", "Create");
+  if (!name) return;
+  await api("/api/glossary", { name, text: "", new: true });
+  await api("/api/settings", { glossary: name });
+  $("glossaryBox").close(); await refresh(); $("editGlossary").onclick();
+});
+function ask(title, help, value, ok) {
+  $("nameTitle").textContent = title; $("nameHelp").textContent = help; $("nameInput").value = value; $("nameOk").textContent = ok;
+  $("nameBox").returnValue = ""; $("nameOk").value = "ok"; $("nameBox").showModal(); $("nameInput").select();
+  return new Promise(done => $("nameBox").addEventListener("close", () => done($("nameBox").returnValue === "ok" ? $("nameInput").value.trim() : ""), { once: true }));
+}
+
+// ---------------------------------------------------------------- dropping files
+const files = e => [...(e.dataTransfer?.types || [])].includes("Files");
+let depth = 0;
+addEventListener("dragenter", e => { if (files(e)) { e.preventDefault(); depth++; $("drop").hidden = false; } });
+addEventListener("dragover", e => { if (files(e)) e.preventDefault(); });
+addEventListener("dragleave", e => { if (files(e) && --depth <= 0) { depth = 0; $("drop").hidden = true; } });
+addEventListener("drop", tryIt(async e => {
+  if (!files(e)) return;
+  e.preventDefault(); depth = 0; $("drop").hidden = true;
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()), loose = [...e.dataTransfer.files], out = [];
+  const read = d => new Promise((ok, no) => { const r = d.createReader(), all = []; (function more() { r.readEntries(x => x.length ? (all.push(...x), more()) : ok(all), no); })(); });
+  if (entries.some(x => x?.isDirectory)) {
+    for (const x of entries) for (const y of x?.isDirectory ? await read(x) : [x]) if (y?.isFile) out.push(await new Promise((ok, no) => y.file(ok, no)));
+  } else out.push(...loose);
+  const videos = out.filter(f => /\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(f.name) && !f.name.startsWith("._"));
+  if (!videos.length) throw new Error("There were no videos in what you dropped.");
+  for (const [i, f] of videos.entries()) {
+    toast(`Copying ${f.name} (${i + 1} of ${videos.length})…`);
+    await api(`/api/upload?name=${encodeURIComponent(f.name)}&stamp=${f.lastModified}`, f, true);
+    await refresh();
+  }
+  toast(`Added ${plural(videos.length, "clip")}.`);
+}));
+refresh(); notices();
+</script>
+</body>
+</html>

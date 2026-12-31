@@ -1,0 +1,66 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Client material: clips, sound, and anything made from them
+test_clips/
+*.[Mm][Pp]4
+*.[Mm][Oo][Vv]
+*.[Mm]4[Vv]
+*.[Mm][Kk][Vv]
+*.[Ww][Ee][Bb][Mm]
+*.[Aa][Vv][Ii]
+*.[Mm][Xx][Ff]
+*.[Mm][Tt][Ss]
+*.[Ww][Mm][Vv]
+*.[Mm][Pp]3
+*.[Ww][Aa][Vv]
+*.[Mm]4[Aa]
+*.[Aa][Aa][Cc]
+*.[Ff][Ll][Aa][Cc]
+*.[Oo][Gg][Gg]
+*.[Aa][Ii][Ff]
+*.[Aa][Ii][Ff][Ff]
+[Kk]nown_[Tt]ypos.txt
+glossary.txt
+glossaries/
+# word-for-word captions from client clips
+tests/*.json
+
+# Made by running the app
+data/
+reports/
+logs/
+*.log
+
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+
+# Builds and archives
+build/
+dist/
+*.[Zz][Ii][Pp]
+*.7[Zz]
+*.[Rr][Aa][Rr]
+
+# Whisper, OCR and language models
+models/
+*.onnx
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.gguf
+
+# This computer's editor settings
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

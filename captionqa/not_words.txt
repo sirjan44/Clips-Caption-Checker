@@ -1,0 +1,27 @@
+# Common typos that some word lists wrongly accept. Always flagged.
+alot
+aswell
+atleast
+infact
+incase
+eachother
+noone
+thankyou
+everytime
+abit
+allready
+alittle
+thier
+teh
+recieve
+seperate
+definately
+occured
+untill
+wich
+becuase
+beleive
+wierd
+goverment
+enviroment
+tommorow

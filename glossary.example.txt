@@ -1,0 +1,6 @@
+# Names and brands, one per line, spelled the way they should appear in captions.
+# Capitals don't matter. Lines starting with # are ignored.
+# These names are made up. Copy this file to glossary.txt and put your own in it.
+Bluefern Bakery
+Marlowe's
+Jordan Exampleton
