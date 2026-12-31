@@ -1,4 +1,4 @@
-# NVN Caption Checker
+# Clips Caption Checker
 
 Points out caption problems in vertical clips and writes an HTML report for each one.
 It never changes a video and never corrects text.
