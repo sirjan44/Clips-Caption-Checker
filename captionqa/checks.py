@@ -8,6 +8,7 @@ import jellyfish
 from rapidfuzz import fuzz
 
 PROBLEM, REVIEW = "problem", "review"
+AMOUNT = re.compile(r"\$?\d+(k|m|mm|b|bn|t)")       # 30M, $30M; two different amounts are not two spellings
 
 
 @dataclass
@@ -68,7 +69,7 @@ class Words:
             return False
         if len(k) == 1:
             return k in "aio"
-        if re.fullmatch(r"\d+(st|nd|rd|th|s|k|m|am|pm|x|%)", k):
+        if re.fullmatch(r"\d+(st|nd|rd|th|s|am|pm|x|%)", k) or AMOUNT.fullmatch(k):
             return True
         base = re.sub(r"'(s|d|ll|ve|re|m|t)?$", "", k)
         if k in self.sp or k.replace("'", "") in self.slang:
@@ -302,10 +303,11 @@ def names(toks, words, caps):
     odd = defaultdict(list)
     for t in toks:
         if t.key not in words.sp and t.key not in words.slang and len(t.key) >= 4 and t.key.isascii() \
+                and not AMOUNT.fullmatch(t.key) \
                 and not words.splits(t.key) and re.search("[a-z]", t.key):
             odd[t.key].append(t)
     for t in toks:
-        if (t.cap, t.word) in seen or t.key in words.name_keys:
+        if (t.cap, t.word) in seen or t.key in words.name_keys or AMOUNT.fullmatch(t.key):
             continue
         for k, uses in odd.items():
             if t.key in words.sp and len(uses) < 2:
@@ -361,6 +363,18 @@ def _norm(k):
             if q not in ("dollar", "dollars", "bucks"):
                 out.append(q.replace("'", ""))
     return out
+
+
+UNIT = {"k": "thousand", "m": "million", "mm": "million", "b": "billion", "bn": "billion", "t": "trillion"}
+
+
+def _same_amount(shown, said):
+    """$30M for "30 million", or for just "30" when the speaker leaves the unit out."""
+    def split(x):
+        m = re.fullmatch(r"(\d+)([a-z]*)", "".join(x))
+        return m and (m[1], UNIT.get(m[2], m[2]))
+    a, b = split(shown), split(said)
+    return bool(a and b and a[0] == b[0] and a[1] in UNIT.values() and b[1] in ("", a[1]))
 
 
 def _units(items, get_key, get_time):
@@ -431,6 +445,8 @@ def audio_differences(toks, caps, heard):
         c, a = [cu[i][0] for i in ci], [au[j][0] for j in aj]
         if "".join(c) == "".join(a):
             continue                              # only the spacing differs: OVER ADJUST / overadjust
+        if _same_amount(c, a):
+            continue
         ct = [toks[cu[i][1]] for i in ci]
         ah = [heard[k] for k in dict.fromkeys(au[j][1] for j in aj)]
         prob = min((h.prob for h in ah), default=1)

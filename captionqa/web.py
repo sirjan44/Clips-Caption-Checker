@@ -9,6 +9,7 @@ import queue
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -19,13 +20,25 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import nepali
 from .engine import ROOT, VIDEO, Engine, find_clips, load_config
 
 PAGE = Path(__file__).with_name("page.html")
+UI = Path(__file__).with_name("ui")             # styles, script, icons and fonts of the page
+UI_MIME = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+UI_VERSION = 3      # the page compares this, to notice that an older program is still running
 MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm",
         ".mkv": "video/x-matroska", ".avi": "video/x-msvideo"}
 MAIN = "Main"       # the name shown for glossary.txt
 APP = "caption-checker"
+
+
+def pc_name():
+    """The name of the computer this runs on, asked every time it starts."""
+    try:
+        return socket.gethostname().split(".")[0] or os.environ.get("COMPUTERNAME", "")       # a Mac adds .local
+    except OSError:
+        return os.environ.get("COMPUTERNAME", "")
 
 
 class Refused(Exception):
@@ -60,19 +73,71 @@ class App:
         self.lock = threading.RLock()
         self.clips = load(self.data / "clips.json", [])
         self.answers = load(self.data / "answers.json", {})
-        self.settings = {"glossary": MAIN, "checker": load_config()["checker"]["use"], "audio": True,
+        self.settings = {"glossary": MAIN, "checker": load_config()["checker"]["use"], "audio": True, "language": "en",
                          **load(self.data / "settings.json", {})}
         for c in self.clips:
             c["status"] = ""
+            if c.get("summary") and "kinds" not in c["summary"]:       # checked before kinds were counted
+                old = load(self.data / "results" / c["id"] / "result.json", None) or {"flags": []}
+                c["summary"]["kinds"] = self._kinds(old["flags"])
+            if c.get("summary") and "typos" not in c:
+                self._count(c)
+        self.batch = None             # the clips of the latest press of Check
+        self.batches = 0
+        self.pc = pc_name()
         self.live = {}                # clip id -> {"progress", "stage"} while it is checked
         self.todo = queue.Queue()
         self.stopping = threading.Event()
         self.current = None
         threading.Thread(target=self._work, daemon=True).start()
+        self.media = queue.Queue()
+        for c in self.clips:
+            self.media.put(c["id"])
+        threading.Thread(target=self._media, daemon=True).start()
+
+    def say(self, text):
+        """Puts a message in the language chosen on the page."""
+        return nepali.say(text) if text and self.settings["language"] == "ne" else text
 
     # ------------------------------------------------------------------ clips
     def _save_clips(self):
         save(self.data / "clips.json", self.clips)
+
+    @staticmethod
+    def _kinds(flags):
+        """How many flags of each kind. A flag several checks agree on counts once, as its first kind."""
+        out = {}
+        for f in flags:
+            k = f["kind"].split(" + ")[0]
+            out[k] = out.get(k, 0) + 1
+        return out
+
+    def _media(self):
+        """Reads each clip's length and a small picture for the list, one clip at a time."""
+        import cv2
+
+        from .video import frame_at, probe
+        while True:
+            cid = self.media.get()
+            c = next((c for c in self.clips if c["id"] == cid), None)
+            thumb = self.data / "results" / cid / "thumb.jpg"
+            if not c or c.get("duration") and thumb.is_file():
+                continue
+            try:
+                info = probe(c["path"])
+                img = frame_at(c["path"], min(1, info.duration / 2))
+                h, w = img.shape[:2]
+                k = 160 / max(h, w)
+                ok, buf = cv2.imencode(".jpg", cv2.resize(img, (max(1, int(w * k)), max(1, int(h * k))),
+                                                          interpolation=cv2.INTER_AREA))
+                with self.lock:
+                    if c in self.clips:            # not removed in the meantime
+                        thumb.parent.mkdir(parents=True, exist_ok=True)
+                        thumb.write_bytes(buf.tobytes())
+                        c["duration"], c["thumb"] = info.duration, True
+                        self._save_clips()
+            except Exception as e:                 # the list shows an icon instead; the check explains why
+                print(f"{c['name']}: no preview picture ({e})", flush=True)
 
     def clip(self, cid):
         for c in self.clips:
@@ -91,6 +156,7 @@ class App:
                     have.add(cid)
                     self.clips.append({"id": cid, "path": str(p), "name": p.name, "status": "", "summary": None})
                     new.append(cid)
+                    self.media.put(cid)
             self._save_clips()
         return new
 
@@ -132,14 +198,20 @@ class App:
     def check(self, ids):
         with self.lock:
             opts = dict(self.settings)
+            if not self.batch or not any(c["status"] for c in self.clips):
+                self.batches += 1
+                self.batch = {"id": self.batches, "ids": [], "done": [], "stopped": False}
             for cid in ids:
                 c = self.clip(cid)
                 if not c["status"]:
                     c["status"], c["error"] = "waiting", ""
+                    self.batch["ids"].append(cid)
                     self.todo.put((cid, opts))
 
     def stop(self):
         with self.lock:
+            if self.batch and any(c["status"] for c in self.clips):
+                self.batch["stopped"] = True
             while True:
                 try:
                     cid, _ = self.todo.get_nowait()
@@ -163,15 +235,19 @@ class App:
                 self.stopping.clear()
                 self.current, c["status"] = cid, "checking"
                 self.live[cid] = {"progress": 0, "stage": "starting"}
+            finished = True
             try:
                 self._check_one(engine, c, opts)
             except BaseException as e:      # includes pipeline.Stopped
-                if type(e).__name__ != "Stopped":
+                finished = type(e).__name__ != "Stopped"
+                if finished:
                     traceback.print_exc()
                     c["error"] = f"This clip could not be checked: {e}"
             with self.lock:
                 c["status"], self.current = "", None
                 self.live.pop(cid, None)
+                if finished:
+                    self.batch["done"].append(cid)
                 self._save_clips()
 
     def _check_one(self, engine, c, opts):
@@ -191,7 +267,7 @@ class App:
         stem = path.stem
         if any(o["id"] != c["id"] and (o.get("report") or "").lower() == f"{stem}.html".lower() for o in self.clips):
             stem = f"{stem} ({c['id'][:4]})"
-        out = report.write(res, ROOT / load_config()["files"]["reports"], stem)
+        out = report.write(res, ROOT / load_config()["files"]["reports"], stem, opts["language"])
         detail = self._detail(res, c["id"])
         detail.update(glossary=opts["glossary"], checker=opts["checker"],
                       checked=datetime.datetime.now().isoformat(timespec="minutes"), size=st.st_size, mtime=st.st_mtime)
@@ -200,7 +276,11 @@ class App:
             c["report"] = out.name
             c["summary"] = {"problems": sum(f["level"] == "problem" for f in detail["flags"]),
                             "review": sum(f["level"] != "problem" for f in detail["flags"]),
+                            "kinds": self._kinds(detail["flags"]),
                             "failed": [s["name"] for s in detail["steps"] if s["state"] == "failed"]}
+            flags = self._count(c)
+            if c["answered"]:             # answers from an earlier check of the same clip
+                self._mark_report(c, flags)
 
     def _detail(self, res, cid):
         import cv2
@@ -231,9 +311,11 @@ class App:
                           "from": t(a.start), "to": t(b.end), "shown": shown, "text": text, "why": f.why.split("\n"),
                           "hint": f.hint, "word": f.shown, "shot": shot if img is not None else ""})
         return {"flags": flags, "seconds": round(res.seconds),
-                "fps": round(res.info.fps) if res.info else 0,
+                "fps": round(res.info.fps) if res.info else 0, "rate": res.info.fps if res.info else 0,
                 "captions": [{"n": c.n, "time": t(c.start), "mid": c.mid, "text": c.check_text, "note": c.note,
                               "level": level.get(i, "")} for i, c in enumerate(res.caps)],
+                "screens": [{"kind": s.kind, "start": s.start, "end": s.end, "from": t(s.start), "to": t(s.end)}
+                            for s in res.screens],
                 "steps": [{"name": s.name, "state": s.state, "detail": s.detail} for s in res.steps]}
 
     # ---------------------------------------------------------------- results
@@ -251,19 +333,46 @@ class App:
         mine = self.answers.get(cid, {})
         for f in d["flags"]:
             f["answer"] = mine.get(f["key"], "")
+        if self.settings["language"] == "ne":         # saved in English, translated here
+            for f in d["flags"]:
+                f["english"], f["why"] = f["why"], [nepali.why(w, f["kind"]) for w in f["why"]]
+            for k in d["captions"]:
+                k["note"] = nepali.say(k["note"])
+            for s in d["steps"]:
+                s["name"], s["detail"] = nepali.say(s["name"]), nepali.say(s["detail"])
         return d
+
+    def _count(self, c):
+        """Keeps how many issues of the latest check were answered, and how many of those are real typos."""
+        flags = (self.detail(c["id"]) or {"flags": []})["flags"]
+        c["answered"], c["typos"] = sum(bool(f["answer"]) for f in flags), sum(f["answer"] == "typo" for f in flags)
+        return flags
+
+    def _report_path(self, c):
+        return ROOT / load_config()["files"]["reports"] / (c.get("report") or "none")
+
+    def _mark_report(self, c, flags):
+        """Writes the answers into the saved report."""
+        from . import report
+        try:
+            report.mark(self._report_path(c), flags)
+        except OSError as e:          # for example open in another program; the next answer or opening tries again
+            print(f"{c['name']}: the answers could not be added to the report ({e})", flush=True)
 
     def answer(self, cid, key, value):
         if value not in ("typo", "fine", ""):
             raise Refused("Unknown answer.")
         with self.lock:
-            self.clip(cid)
+            c = self.clip(cid)
             mine = self.answers.setdefault(cid, {})
             if value:
                 mine[key] = value
             else:
                 mine.pop(key, None)
             save(self.data / "answers.json", self.answers)
+            self._mark_report(c, self._count(c))
+            self._save_clips()
+            return {"typos": c["typos"], "answered": c["answered"]}
 
     def score(self):
         """How often the person agreed with the flags, for the clips in the list."""
@@ -287,7 +396,7 @@ class App:
             if rows:
                 out.append(self.clip(cid)["name"] + "\n" + "\n".join(rows))
         text = "\n\n".join(out)
-        return {"text": text + "\n\nTimes are seconds:frames." if text else "", "count": count, "open": open_flags}
+        return {"text": text + "\n\n" + self.say("Times are seconds:frames.") if text else "", "count": count, "open": open_flags}
 
     # --------------------------------------------------------------- glossary
     def glossaries(self):
@@ -324,7 +433,7 @@ class App:
 
     # --------------------------------------------------------------- settings
     def set_settings(self, new):
-        ok = {"checker": ("ollama", "claude", "none"), "audio": (True, False),
+        ok = {"checker": ("ollama", "claude", "none"), "audio": (True, False), "language": ("en", "ne"),
               "glossary": self.glossaries()}
         with self.lock:
             for k, v in new.items():
@@ -347,7 +456,7 @@ class App:
                 out.append("Ollama isn't running. Open the Ollama app, or the language checks won't run.")
         elif self.settings["checker"] == "claude":
             out.append("Claude is chosen: caption and transcript text is sent to Anthropic and billed to your account.")
-        return out
+        return [self.say(t) for t in out]
 
     def state(self):
         with self.lock:
@@ -355,10 +464,12 @@ class App:
                 self.settings["glossary"] = MAIN
             clips = []
             for c in self.clips:
-                n = len(self.answers.get(c["id"], {}))
-                clips.append({k: c.get(k) for k in ("id", "name", "path", "status", "summary", "error")}
-                             | {"answered": n} | self.live.get(c["id"], {}))
-            return {"clips": clips, "busy": bool(self.current) or not self.todo.empty(),
+                row = {k: c.get(k) for k in ("id", "name", "path", "status", "summary", "error", "duration", "thumb")} \
+                    | {"answered": c.get("answered", 0), "typos": c.get("typos", 0)} | self.live.get(c["id"], {})
+                row.update({k: self.say(row[k]) for k in ("error", "stage") if k in row})
+                clips.append(row)
+            return {"clips": clips, "busy": any(c["status"] for c in self.clips),
+                    "batch": self.batch, "pc": self.pc, "ui": UI_VERSION,
                     "settings": self.settings, "glossaries": self.glossaries()}
 
 
@@ -369,9 +480,9 @@ from tkinter import filedialog
 sys.stdout.reconfigure(encoding="utf-8")
 r = tkinter.Tk(); r.withdraw(); r.attributes("-topmost", True); r.update()
 if sys.argv[1] == "folder":
-    p = filedialog.askdirectory(parent=r, title="Choose a folder of clips"); out = [p] if p else []
+    p = filedialog.askdirectory(parent=r, title=sys.argv[3]); out = [p] if p else []
 else:
-    out = list(filedialog.askopenfilenames(parent=r, title="Choose clips", filetypes=[("Videos", sys.argv[2]), ("All files", "*.*")]))
+    out = list(filedialog.askopenfilenames(parent=r, title=sys.argv[3], filetypes=[("Videos", sys.argv[2]), ("All files", "*.*")]))
 print(json.dumps(out))
 """
 _MAC = {"folder": 'POSIX path of (choose folder with prompt "Choose a folder of clips")',
@@ -380,19 +491,22 @@ _MAC = {"folder": 'POSIX path of (choose folder with prompt "Choose a folder of 
 _picking = threading.Lock()
 
 
-def pick(kind):
+def pick(kind, nepali_text=False):
     """Opens the computer's own file window. A page can't see where files are, so it can't do this itself."""
     if not _picking.acquire(blocking=False):
         raise Refused("The file window is already open. It may be behind this one.")
+    title = "Choose a folder of clips" if kind == "folder" else "Choose clips"
+    shown = nepali.ui(title) if nepali_text else title
     try:
         if sys.platform == "darwin":
-            r = subprocess.run(["osascript", "-e", 'tell application "System Events" to activate', "-e", _MAC[kind]],
+            r = subprocess.run(["osascript", "-e", 'tell application "System Events" to activate', "-e",
+                                _MAC[kind].replace(title, shown)],
                                capture_output=True, text=True, encoding="utf-8")
             if r.returncode and "-128" in r.stderr:        # Cancel
                 return []
             paths = [p for p in r.stdout.splitlines() if p]
         else:
-            r = subprocess.run([sys.executable, "-c", _TK, kind, " ".join("*" + v for v in sorted(VIDEO))],
+            r = subprocess.run([sys.executable, "-c", _TK, kind, " ".join("*" + v for v in sorted(VIDEO)), shown],
                                capture_output=True, text=True, encoding="utf-8",
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             paths = json.loads(r.stdout) if r.returncode == 0 else []
@@ -412,20 +526,21 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _head(self, code, kind, size, extra=()):
+    def _head(self, code, kind, size, extra=(), keep=False):
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(size))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "private, max-age=86400" if keep else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         for k, v in extra:
             self.send_header(k, v)
         self.end_headers()
 
-    def _send(self, data, code=200, kind="application/json"):
+    def _send(self, data, code=200, kind="application/json", keep=False):
         body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
-        self._head(code, kind + ("; charset=utf-8" if not kind.startswith(("image", "video")) else ""), len(body))
+        self._head(code, kind + ("; charset=utf-8" if not kind.startswith(("image", "video", "font")) else ""), len(body),
+                   keep=keep)
         self.wfile.write(body)
 
     def _local(self):
@@ -437,13 +552,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             fn()
         except Refused as e:
-            self._send({"error": str(e)}, 400)
+            self._send({"error": self.app.say(str(e))}, 400)
         except (ConnectionError, TimeoutError):
             self.close_connection = True          # the browser moved on, for example while seeking
         except Exception as e:
             traceback.print_exc()
             try:
-                self._send({"error": f"Something went wrong: {e}"}, 500)
+                self._send({"error": self.app.say(f"Something went wrong: {e}")}, 500)
             except OSError:
                 self.close_connection = True
 
@@ -461,7 +576,18 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         app = self.app
         if u.path == "/":
-            return self._send(PAGE.read_text("utf-8").replace("__TOKEN__", self.token).encode(), kind="text/html")
+            page = PAGE.read_text("utf-8").replace("__TOKEN__", self.token) \
+                .replace('"__NEPALI__"', json.dumps(nepali.UI, ensure_ascii=False)) \
+                .replace('<html lang="en">', f'<html lang="{app.settings["language"]}">', 1)
+            return self._send(page.encode(), kind="text/html")
+        if len(part) == 2 and part[0] == "ui" and re.fullmatch(r"[\w-]+\.(css|js|svg|woff2)", part[1]):
+            f = UI / part[1]
+            if f.is_file():
+                return self._send(f.read_bytes(), kind=UI_MIME[f.suffix], keep=f.suffix == ".woff2")
+        if len(part) == 2 and part[0] == "thumb":
+            f = app.data / "results" / app.clip(part[1])["id"] / "thumb.jpg"
+            if f.is_file():
+                return self._send(f.read_bytes(), kind="image/jpeg", keep=True)
         if part == ["api", "ping"]:
             return self._send({"app": APP, "folder": str(ROOT)})
         if part == ["api", "state"]:
@@ -483,8 +609,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(f.read_bytes(), kind="image/jpeg")
         if len(part) == 2 and part[0] == "report":
             c = app.clip(part[1])
-            f = ROOT / load_config()["files"]["reports"] / (c.get("report") or "none")
+            f = app._report_path(c)
             if f.is_file():
+                if c.get("answered"):
+                    app._mark_report(c, app._count(c))
                 return self._send(f.read_bytes(), kind="text/html")
             raise Refused("The report file is no longer there. Check the clip again to make a new one.")
         if len(part) == 2 and part[0] == "video":
@@ -536,12 +664,12 @@ class Handler(BaseHTTPRequestHandler):
         out = {}
         if u.path == "/api/pick":
             added, problems = [], []
-            for p in pick("folder" if d.get("kind") == "folder" else "files"):
+            for p in pick("folder" if d.get("kind") == "folder" else "files", app.settings["language"] == "ne"):
                 try:
                     added += app.add_from(p)
                 except Refused as e:
                     problems.append(str(e))
-            out = {"added": added, "problem": " ".join(problems)}
+            out = {"added": added, "problem": " ".join(map(app.say, problems))}
         elif u.path == "/api/check":
             app.check(d["ids"])
         elif u.path == "/api/stop":
@@ -551,7 +679,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/api/remove":
             app.remove(d["id"])
         elif u.path == "/api/answer":
-            app.answer(d["id"], d["key"], d["value"])
+            out = app.answer(d["id"], d["key"], d["value"])
         elif u.path == "/api/settings":
             app.set_settings(d)
         elif u.path == "/api/glossary":
@@ -606,7 +734,7 @@ def serve(port=8765, open_page=True, data=None):
     server = None
     for p in range(port, port + 10):
         if already_open(p):
-            print(f"NVN Caption Checker is already open at http://127.0.0.1:{p}")
+            print(f"Clips Caption Checker is already open at http://127.0.0.1:{p}")
             if open_page:
                 webbrowser.open(f"http://127.0.0.1:{p}")
             return 0
@@ -620,7 +748,7 @@ def serve(port=8765, open_page=True, data=None):
         return 1
     Handler.app, Handler.token = App(data), secrets.token_urlsafe(24)
     url = f"http://127.0.0.1:{server.server_port}"
-    print(f"\nNVN Caption Checker is open at {url}\nKeep this window open while you use it. Close it to quit.\n", flush=True)
+    print(f"\nClips Caption Checker is open at {url}\nKeep this window open while you use it. Close it to quit.\n", flush=True)
     if open_page:
         webbrowser.open(url)
     try:

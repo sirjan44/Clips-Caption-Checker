@@ -8,7 +8,7 @@ import jellyfish
 from rapidfuzz import fuzz
 
 from . import checker as chk
-from . import checks
+from . import checks, screens
 from .captions import read_captions
 from .checks import PROBLEM, REVIEW, Flag, key
 from .reader import letters
@@ -44,6 +44,7 @@ class Result:
     shots: dict = field(default_factory=dict)
     heard: list = field(default_factory=list)
     dismissed: list = field(default_factory=list)
+    screens: list = field(default_factory=list)      # disclaimers and outros that were not checked
     seconds: float = 0
 
 
@@ -108,6 +109,26 @@ def run(path, cfg, reader, words, log=print, listener=None, progress=None, stop=
         res.heard = step("Transcribe audio (faster-whisper)", listen) or []
     else:
         res.steps.append(Step("Transcribe audio (faster-whisper)", "skipped", "turned off in config.toml"))
+
+    # Text that is not captions ------------------------------------------------
+    if cfg.get("end_screens", {}).get("skip", True):
+        def skip():
+            for c in caps:
+                c.check_text = c.text
+            bands = {k: tuple(v) for k, v in cfg["bands"].items()}
+            left, used = screens.split(caps, screens.find(res.info, caps, reader, bands), res.heard)
+            t = res.info.timecode
+            return (left, used), " ".join(f"{s.kind} not checked, {t(s.start)} to {t(s.end)}." for s in used) or "none found"
+        left, res.screens = step("Disclaimers and outros", skip) or (caps, [])
+        caps = res.caps = left
+        for i, c in enumerate(caps):
+            c.n = i + 1
+        res.heard = [h for h in res.heard if not any(s.start - .1 <= (h.start + h.end) / 2 < s.end for s in res.screens)]
+        if not caps:
+            res.steps[0].state, res.steps[0].detail = "failed", "no captions were found outside the disclaimer or outro"
+            pool.shutdown(wait=False)
+            res.seconds = time.time() - t0
+            return res
 
     # 3. rules -----------------------------------------------------------------
     unclear = _settle_spacing(caps, words, res.heard)

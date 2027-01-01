@@ -1,4 +1,4 @@
-"""Opens NVN Caption Checker in your browser. It runs only on this computer.
+"""Opens Clips Caption Checker in your browser. It runs only on this computer.
 
     python app.py
 """
@@ -7,7 +7,7 @@ import sys
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Opens NVN Caption Checker in your browser.")
+    ap = argparse.ArgumentParser(description="Opens Clips Caption Checker in your browser.")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="don't open the page by itself")
     ap.add_argument("--data", help="another folder for the clip list and your answers")

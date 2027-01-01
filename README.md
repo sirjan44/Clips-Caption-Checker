@@ -11,11 +11,20 @@ work, and close it to quit.
 
 1. Add clips or a folder, or drag them onto the page.
 2. Choose the glossary, then press **Check clips**.
-3. Click a flag to see that moment in the video. **Play this part** plays it with sound.
-4. Mark each flag **Real typo** or **Not a typo**. **Fix list** gives you the real ones with times,
-   ready to copy.
+3. Click an issue, or its mark on the strip under the video, to see that moment. **Play this part**
+   plays it with sound.
+4. Mark each issue **Real typo** or **Not a typo**. **Export fix list** gives you the real ones with
+   times, to copy or save as a text file.
 
-- **Clear clips** empties the list, including results and answers. Your videos and the reports stay.
+Shortcuts: J and K go to the next and previous issue, Space plays that part, T and N mark it as a typo
+or not, Ctrl+Enter starts the check, [ and ] hide the side panels, ? lists them all. Drag the line
+between two panels to resize them, and double-click it to reset.
+
+- The **UK and Nepal flags** at the top right switch the language of the page and its explanations. Caption
+  words and suggested words stay in English. The language checker writes its reasons in English, so in
+  Nepali a short standard sentence stands in for them; hold the mouse over it to read the original.
+  Reports made from now on have the same switch. The Nepali wording is in `captionqa/nepali.py`.
+- **Clear all** empties the list, including results and answers. Your videos and the reports stay.
 - The page always checks for question marks and full stops. For older clips, use `--old-style` below.
 - Glossaries you make on the page go in the `glossaries` folder. "Main" is `glossary.txt`.
 - The clip list and your answers are kept in the `data` folder. Clips you drag onto the page are
@@ -120,6 +129,9 @@ tested against the real service yet. Sign in once with:
   mark on something that is not a question.
 - The language model can judge borderline cases differently from one day to the next.
 - It checks English only.
+- It skips a page full of text (a disclaimer) and a flat graphic with lettering at the very end (a
+  branded outro), and says so in the results. An outro over moving footage is not recognised. To check
+  them too, set `skip = false` under `[end_screens]` in `config.toml`.
 
 ## Tests
 
@@ -130,3 +142,8 @@ The tests need the original clips and their caption lists, which are private and
 
 The first line rebuilds the made-up clips. The second reports what was caught, what was missed
 and the false alarms.
+
+## Fonts and icons
+
+Inter, Noto Sans Devanagari and JetBrains Mono (SIL Open Font License) and Lucide icons (ISC) are in
+`captionqa/ui` with their licences, so the page works offline.

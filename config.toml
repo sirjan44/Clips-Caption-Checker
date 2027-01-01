@@ -11,6 +11,9 @@ lower = [0.70, 0.86]          # normal shots (about 78-80%), room for two lines
 question_marks = true         # a question must end with "?"
 no_full_stops = true          # captions must not have full stops
 
+[end_screens]
+skip = true                   # don't check the text of disclaimers and branded outros
+
 [audio]
 enabled = true
 language = "en"
