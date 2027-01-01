@@ -239,7 +239,8 @@ function drawGuide() {
       el("li", {}, tile(ic, i ? "" : "go"), el("div", {}, el("h4", {}, t(name)), el("p", {}, t(text))))))),
     el("section", {}, el("h3", {}, icon("lightbulb"), t("Tips for better results")), el("ul", {}, ...tips.map(x => el("li", {}, icon("check"), el("span", {}, t(x)))))),
     el("section", {}, el("h3", {}, icon("headset"), t("Need help?")),
-      el("p", {}, t("For any issues, questions, or suggestions, please contact Sirjan44 at 121567542+sirjan44@users.noreply.github.com"))));
+      el("p", {}, t("For any issues, questions, or suggestions, please open an issue on GitHub.")),
+      el("a", { href: "https://github.com/sirjan44/Clips-Caption-Checker/issues", target: "_blank", rel: "noopener noreferrer" }, t("Open an issue"))));
 }
 
 // ---------------------------------------------------------------- one clip: the viewer

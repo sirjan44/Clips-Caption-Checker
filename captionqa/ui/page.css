@@ -115,7 +115,9 @@ html[lang=ne] #guide{line-height:1.6}
 #guide h2,#guide h3,#guide h4{margin:0;color:var(--ink);font-weight:600;line-height:1.4}#guide h2{font-size:16px}#guide h3{display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:12px}#guide h4{font-size:13px}
 #guide h3 .i{width:18px;height:18px;color:var(--go)}
 .tile{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:8px;background:var(--card);color:var(--dim)}.tile .i{width:18px;height:18px}.tile.go{background:var(--go-t);color:var(--go)}
-.lead,#guide ol li{display:flex;align-items:center;gap:12px}.lead p{font-size:12px}.about{margin:12px 0}#guide section p{overflow-wrap:anywhere}
+.lead,#guide ol li{display:flex;align-items:center;gap:12px}.lead p{font-size:12px}.about{margin:12px 0}
+#guide section a{display:inline-block;margin-top:8px;color:var(--go);font-size:13px;font-weight:600;text-decoration:none}#guide section a:hover{text-decoration:underline}
+
 .safe{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:var(--ok-t);color:var(--ok);font-size:12px;font-weight:500}.safe .i{width:18px;height:18px}
 #guide section{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
 #guide ol,#guide ul{list-style:none;margin:0;padding:0;display:grid}#guide ol{gap:14px}#guide ol p{font-size:12px}
