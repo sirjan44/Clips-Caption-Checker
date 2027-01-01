@@ -1,5 +1,5 @@
 // TOKEN and NE (English text -> Nepali, from nepali.py) are set in page.html.
-const UI_VERSION = 3, $ = id => document.getElementById(id);
+const UI_VERSION = 4, $ = id => document.getElementById(id);
 let LANG = document.documentElement.lang;
 const t = (text, ...a) => (LANG === "ne" && NE[text] || text).replace(/\{(\d)\}/g, (_, i) => a[i]);
 let S = null, open_ = null, D = null, flagOn = null, seen = {}, timer, stopAt = null, tab = "issues", filter = "all", media = null;
@@ -71,7 +71,7 @@ async function setLang(to) {
 async function refresh() {
   clearTimeout(timer);
   try {
-    S = await api("/api/state");
+    S = await api("/api/state?page");
     if (S.ui !== UI_VERSION) return old();
     offline(false);
     if (open_ && !now()) { open_ = null; D = null; drawView(); }
@@ -106,7 +106,7 @@ function drawStatus() {
   const end = S.batch && !S.batch.stopped && S.clips.some(c => S.batch.done.includes(c.id));
   const [k, text] = offline.on ? ["off", "Not running"] : S.busy ? ["run", "Processing"] : end ? ["end", "Complete"] : ["", "Ready"];
   $("state").className = k; $("state").lastElementChild.textContent = t(text);
-  const checked = S.clips.some(c => c.summary), n = S.clips.reduce((a, c) => a + issues(c), 0);
+  const checked = S.clips.some(c => c.summary), n = S.clips.reduce((a, c) => a + issues(c) - (c.answered || 0) + (c.typos || 0), 0);      // without the ones marked as not a typo
   $("totals").textContent = [count(S.clips.length, "{0} clip", "{0} clips"), checked ? count(n, "{0} issue", "{0} issues") : ""].filter(Boolean).join(" · ");
 }
 
@@ -119,11 +119,12 @@ function pills(c) {
   if (c.status === "waiting") return [p("", "clock", t("Waiting"))];
   if (unread(c)) return [p("bad", "circle-x", t("Failed"))];
   if (!c.summary) return [p("", "clock", t("Not checked yet"))];
-  const s = c.summary, out = [];
-  if (s.problems) out.push(p("bad", "circle-alert", count(s.problems, "{0} problem", "{0} problems")));
-  if (s.review) out.push(p("ask", "triangle-alert", t("{0} to review", s.review)));
-  if (c.typos) out.unshift(p("go", "list-checks", t("{0} to fix", c.typos)));
-  if (!out.length && !s.failed.length) out.push(p("ok", "circle-check", t("No issues")));
+  // What is left to answer, and what has to be fixed. Issues marked as not a typo are gone.
+  const s = c.summary, left = c.left || s, out = [];
+  if (c.typos) out.push(p("go", "list-checks", t("{0} to fix", c.typos)));
+  if (left.problems) out.push(p("bad", "circle-alert", count(left.problems, "{0} problem", "{0} problems")));
+  if (left.review) out.push(p("ask", "triangle-alert", t("{0} to review", left.review)));
+  if (!left.problems && !left.review && (c.answered || !s.failed.length)) out.push(p("ok", "circle-check", t(c.answered ? "Reviewed" : "No issues")));
   if (s.failed.length) out.push(p("bad", "circle-x", t("A check failed")));
   return out;
 }
@@ -144,7 +145,7 @@ function drawList() {
   let changed = ids.join() !== [...rows.keys()].join();
   for (const id of [...rows.keys()]) if (!ids.includes(id)) rows.delete(id);
   for (const c of S.clips) {
-    const sig = JSON.stringify([c.name, c.status, c.summary, c.error, c.duration, c.thumb, c.typos, c.id === open_]);
+    const sig = JSON.stringify([c.name, c.status, c.summary, c.error, c.duration, c.thumb, c.typos, c.left, c.id === open_]);
     if (rows.get(c.id)?.sig !== sig) { rows.set(c.id, { sig, li: row(c) }); changed = true; }
     const li = rows.get(c.id).li, bar = li.querySelector(".bar i");
     if (bar) { bar.style.width = c.progress * 100 + "%"; li.querySelector(".stage").textContent = `${Math.round(c.progress * 100)}% · ${c.stage}`; }
@@ -400,7 +401,7 @@ async function answer(f, value) {
   const v = f.answer === value ? "" : value, id = open_;
   const sums = await api("/api/answer", { id, key: f.key, value: v }), c = S.clips.find(c => c.id === id);
   f.answer = v;
-  if (c) { Object.assign(c, sums); drawList(); }
+  if (c) { Object.assign(c, sums); drawList(); drawStatus(); }
   if (id !== open_) return;
   document.querySelector(`.flag[data-key="${CSS.escape(f.key)}"]`)?.replaceWith(card(f));
   const m = document.querySelector(`.map [data-key="${CSS.escape(f.key)}"]`); if (m) m.classList.toggle("fine", v === "fine");

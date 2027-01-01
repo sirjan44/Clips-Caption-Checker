@@ -3,6 +3,8 @@
 Points out caption problems in vertical clips and writes an HTML report for each one.
 It never changes a video and never corrects text.
 
+What changed in each version: [CHANGELOG.md](CHANGELOG.md)
+
 ## Use
 
 Open **Start Caption Checker.bat** (Windows) or **Start Caption Checker.command** (Mac). A page
@@ -25,6 +27,9 @@ between two panels to resize them, and double-click it to reset.
   Nepali a short standard sentence stands in for them; hold the mouse over it to read the original.
   Reports made from now on have the same switch. The Nepali wording is in `captionqa/nepali.py`.
 - **Clear all** empties the list, including results and answers. Your videos and the reports stay.
+- The list also empties itself when you close the browser. Closing only the tab keeps it. Checks that are
+  still running finish first. Save your fix list before you close the browser. To turn this off, change
+  `[page]` in `config.toml`. This works on Windows only.
 - The page always checks for question marks and full stops. For older clips, use `--old-style` below.
 - Glossaries you make on the page go in the `glossaries` folder. "Main" is `glossary.txt`.
 - The clip list and your answers are kept in the `data` folder. Clips you drag onto the page are
@@ -48,7 +53,7 @@ Give it one clip or a folder. Reports go to `reports/`. Open them in any browser
 |---|---|
 | `--checker none` | skip the language checker (`ollama` or `claude` to choose one) |
 | `--no-audio` | skip the audio comparison |
-| `--old-style` | for older clips: don't check question marks and full stops |
+| `--old-style` | for older clips: don't check question marks, full stops and how numbers are written |
 | `--glossary FILE` | use another glossary, for example one per client |
 | `--out FOLDER` | put the reports somewhere else |
 
@@ -69,6 +74,11 @@ problem even if the speaker stutters, because stutters are not captioned.
 Punctuation: a question needs a question mark, and full stops are reported. Abbreviations such as
 U.S. are allowed. Other missing punctuation is ignored. To turn either rule off for good, change
 `[punctuation]` in `config.toml`.
+
+Numbers and money: amounts are written in numbers (`200,000`, `$50,000`), and from a million up as
+`1 MILLION` or `1.5 MILLION`. `$` is used instead of the word dollars. `30M` and `50K` are accepted,
+small numbers such as "three people" may stay words, and "a million" on its own is only marked
+"needs review", because it can be a figure of speech. To turn this off, change `[numbers]` in `config.toml`.
 
 ## Set up on Windows
 
@@ -116,8 +126,8 @@ tested against the real service yet. Sign in once with:
 
 ## Limits
 
-- It looks for white, centered captions about 48-50% or 78-80% down the frame. Change `[bands]`
-  in `config.toml` for other positions. Other caption colors are not read.
+- It looks for white, centered captions about 48-50% or 78-80% down the frame, and takes a quick look at
+  each clip to find captions at other heights. Other caption colors are not read.
 - If a bright background hides the gap between two words, it can't always tell whether the
   space is there. It marks these "needs review".
 - A wrong word that is spelled correctly is found mainly by comparing with the audio. With no
@@ -137,10 +147,12 @@ tested against the real service yet. Sign in once with:
 
 The tests need the original clips and their caption lists, which are private and not in this repository.
 
+    .venv\Scripts\python tests\test_amounts.py
     .venv\Scripts\python tests\make_typo_clips.py
     .venv\Scripts\python tests\score.py known1 known2 made1 made2 fresh1 fresh2 punct1 punct2
 
-The first line rebuilds the made-up clips. The second reports what was caught, what was missed
+The first line needs no clips and tests how numbers are written. The second rebuilds the made-up clips.
+The third reports what was caught, what was missed
 and the false alarms.
 
 ## Fonts and icons

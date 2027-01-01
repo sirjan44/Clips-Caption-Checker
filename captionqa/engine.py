@@ -42,7 +42,7 @@ class Engine:
         if checker:
             cfg["checker"]["use"] = checker
         if old_style:
-            cfg["punctuation"] = {}
+            cfg["punctuation"], cfg["numbers"] = {}, {"house_standard": False}
         words = self._glossary(glossary or ROOT / cfg["files"]["glossary"])
         if self.reader is None:
             from .reader import Reader

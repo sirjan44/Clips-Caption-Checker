@@ -3,13 +3,16 @@
 [sampling]
 frames_per_second = 10        # some captions last only 0.2 seconds
 
-[bands]                       # where captions sit, as a share of frame height
+[bands]                       # usual caption heights, as a share of the frame; others are found in each clip
 split = [0.44, 0.545]         # split-screen shots (about 48-50%)
 lower = [0.70, 0.86]          # normal shots (about 78-80%), room for two lines
 
 [punctuation]                 # newer clips; use --old-style for clips made before this rule
 question_marks = true         # a question must end with "?"
 no_full_stops = true          # captions must not have full stops
+
+[numbers]                     # newer clips; --old-style turns this off too
+house_standard = true         # 200,000 and 1.5 MILLION instead of words, $ instead of DOLLARS
 
 [end_screens]
 skip = true                   # don't check the text of disclaimers and branded outros
@@ -32,6 +35,9 @@ think = false                 # true is several times slower and was no better i
 [checker.claude]              # sends caption and transcript text to Anthropic, never video
 model = "claude-opus-5-6"
 effort = "medium"
+
+[page]
+clear_when_browser_closes = true   # empty the clip list when the browser (not just the tab) is closed; Windows only
 
 [files]
 glossary = "glossary.txt"

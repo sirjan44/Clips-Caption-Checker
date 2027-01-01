@@ -68,6 +68,18 @@ def probe(path):
                 int(d[1]) * 3600 + int(d[2]) * 60 + float(d[3]), w, h, " Audio: " in log)
 
 
+def sample_frames(info, rate, top, bottom):
+    """Yields (time, image) `rate` times a second: the part of the frame between two heights."""
+    H = info.work_h
+    a, b = int(H * top) // 2 * 2, int(H * bottom) // 2 * 2
+    r = subprocess.run([ffmpeg_exe(), "-v", "error", "-i", info.path, "-vf",
+                        f"fps={rate},scale={WORK_W}:{H},crop={WORK_W}:{b - a}:0:{a}",
+                        "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True)
+    size = (b - a) * WORK_W * 3
+    for n in range(len(r.stdout) // size):
+        yield n / rate, np.frombuffer(r.stdout, np.uint8, size, n * size).reshape(b - a, WORK_W, 3)
+
+
 def sample_bands(info, bands, rate):
     """Yields (time, {band: image}) `rate` times a second, cropped to the caption bands."""
     H = info.work_h

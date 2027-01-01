@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import urllib.parse
 import urllib.request
@@ -26,11 +27,22 @@ from .engine import ROOT, VIDEO, Engine, find_clips, load_config
 PAGE = Path(__file__).with_name("page.html")
 UI = Path(__file__).with_name("ui")             # styles, script, icons and fonts of the page
 UI_MIME = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
-UI_VERSION = 3      # the page compares this, to notice that an older program is still running
+UI_VERSION = 4      # the page compares this, to notice that an older program is still running
 MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm",
         ".mkv": "video/x-matroska", ".avi": "video/x-msvideo"}
 MAIN = "Main"       # the name shown for glossary.txt
 APP = "caption-checker"
+
+
+STARTED = time.time()
+
+
+def updated():
+    """True if the program's files were changed after it started, so it still runs the older version."""
+    try:
+        return any(p.stat().st_mtime > STARTED for p in Path(__file__).parent.glob("*.py"))
+    except OSError:
+        return False
 
 
 def pc_name():
@@ -80,7 +92,7 @@ class App:
             if c.get("summary") and "kinds" not in c["summary"]:       # checked before kinds were counted
                 old = load(self.data / "results" / c["id"] / "result.json", None) or {"flags": []}
                 c["summary"]["kinds"] = self._kinds(old["flags"])
-            if c.get("summary") and "typos" not in c:
+            if c.get("summary") and "left" not in c:
                 self._count(c)
         self.batch = None             # the clips of the latest press of Check
         self.batches = 0
@@ -94,6 +106,11 @@ class App:
         for c in self.clips:
             self.media.put(c["id"])
         threading.Thread(target=self._media, daemon=True).start()
+        self.watch = None
+        if load_config().get("page", {}).get("clear_when_browser_closes", True):
+            from .browser import Watch
+            f = self.data / "browser.json"
+            self.watch = Watch(self._browser_closed, load(f, None), lambda b: save(f, b))
 
     def say(self, text):
         """Puts a message in the language chosen on the page."""
@@ -193,6 +210,18 @@ class App:
                 raise Refused("Clips are still being checked. Press Stop first.")
             for c in list(self.clips):
                 self.remove(c["id"])
+
+    def _browser_closed(self):
+        """Empties the list. Checks that are still running finish first, so their reports are written."""
+        with self.lock:
+            if self.current or any(c["status"] for c in self.clips):
+                return False
+            if self.clips:
+                n = len(self.clips)
+                self.clear()
+                print(f"The browser was closed, so the list was cleared ({n} clips).", flush=True)
+            self.batch = None
+            return True
 
     # --------------------------------------------------------------- checking
     def check(self, ids):
@@ -346,6 +375,8 @@ class App:
         """Keeps how many issues of the latest check were answered, and how many of those are real typos."""
         flags = (self.detail(c["id"]) or {"flags": []})["flags"]
         c["answered"], c["typos"] = sum(bool(f["answer"]) for f in flags), sum(f["answer"] == "typo" for f in flags)
+        c["left"] = {k: sum(not f["answer"] and (f["level"] == "problem") == (k == "problems") for f in flags)
+                     for k in ("problems", "review")}
         return flags
 
     def _report_path(self, c):
@@ -372,7 +403,7 @@ class App:
             save(self.data / "answers.json", self.answers)
             self._mark_report(c, self._count(c))
             self._save_clips()
-            return {"typos": c["typos"], "answered": c["answered"]}
+            return {k: c[k] for k in ("typos", "answered", "left")}
 
     def score(self):
         """How often the person agreed with the flags, for the clips in the list."""
@@ -445,6 +476,8 @@ class App:
     def notices(self):
         """What would stop a check from running fully, in plain words."""
         out = []
+        if updated():
+            out.append("The app was updated. Close the black Clips Caption Checker window and start it again, or checks still use the older version.")
         if self.settings["checker"] == "ollama":
             o = load_config()["checker"]["ollama"]
             try:
@@ -465,7 +498,7 @@ class App:
             clips = []
             for c in self.clips:
                 row = {k: c.get(k) for k in ("id", "name", "path", "status", "summary", "error", "duration", "thumb")} \
-                    | {"answered": c.get("answered", 0), "typos": c.get("typos", 0)} | self.live.get(c["id"], {})
+                    | {"answered": c.get("answered", 0), "typos": c.get("typos", 0), "left": c.get("left")} | self.live.get(c["id"], {})
                 row.update({k: self.say(row[k]) for k in ("error", "stage") if k in row})
                 clips.append(row)
             return {"clips": clips, "busy": any(c["status"] for c in self.clips),
@@ -573,7 +606,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"error": "not allowed"}, 403)
         u = urllib.parse.urlsplit(self.path)
         part = [urllib.parse.unquote(x) for x in u.path.strip("/").split("/")]
-        q = urllib.parse.parse_qs(u.query)
+        q = urllib.parse.parse_qs(u.query, keep_blank_values=True)
         app = self.app
         if u.path == "/":
             page = PAGE.read_text("utf-8").replace("__TOKEN__", self.token) \
@@ -591,6 +624,8 @@ class Handler(BaseHTTPRequestHandler):
         if part == ["api", "ping"]:
             return self._send({"app": APP, "folder": str(ROOT)})
         if part == ["api", "state"]:
+            if "page" in q and app.watch:
+                app.watch.visit(self.client_address[1], self.server.server_port)
             return self._send(app.state())
         if part == ["api", "notices"]:
             return self._send(app.notices())

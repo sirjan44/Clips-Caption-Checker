@@ -7,6 +7,8 @@ from pathlib import Path
 import jellyfish
 from rapidfuzz import fuzz
 
+from . import amounts
+
 PROBLEM, REVIEW = "problem", "review"
 AMOUNT = re.compile(r"\$?\d+(k|m|mm|b|bn|t)")       # 30M, $30M; two different amounts are not two spellings
 
@@ -39,7 +41,8 @@ def tokens(caps):
     out = []
     for i, c in enumerate(caps):
         for j, w in enumerate(c.check_text.split()):
-            for part in re.split(r"[-\u2013\u2014/]+", w):
+            # A comma with no space after it still separates two words; 1,000 is one.
+            for part in re.split(r"[-\u2013\u2014/]+|(?<=[A-Za-z]),(?=[A-Za-z])", w):
                 if key(part):
                     out.append(Token(part.strip(".,!?;:\"()"), key(part), i, j, c.sure))
     return out
@@ -212,13 +215,13 @@ def asked_aloud(toks, caps, heard):
     ends, out = {k for k, h in enumerate(heard) if h.text.rstrip("\"'").endswith("?")}, set()
     if not ends:
         return out
-    cu = _units(toks, lambda t: t.key, lambda t: _cap_time(t, caps))
-    au = _units(heard, lambda h: re.sub(r"[-\u2013]", "", key(h.text)), lambda h: (h.start + h.end) / 2)
-    pairs = [(i, au[j][1]) for i, j in align(cu, au) if i is not None and j is not None]
+    cu = _units(toks, lambda t: t.key, lambda t: t.text, lambda t: _cap_time(t, caps))
+    au = _units(heard, lambda h: re.sub(r"[-\u2013]", "", key(h.text)), lambda h: h.text, lambda h: (h.start + h.end) / 2)
+    pairs = [(i, au[j][3]) for i, j in align(cu, au) if i is not None and j is not None]
     for e in ends:
         near = [i for i, k in pairs if e - 1 <= k <= e]       # the word itself, or the one before it
         if near:
-            t = toks[cu[max(near)][1]]
+            t = toks[cu[max(near)][3]]
             out.add((t.cap, t.word))
     return out
 
@@ -248,6 +251,30 @@ def question_marks(caps, aloud, asked):
         if not both:
             why += " Only one of the two question checks thought so." if aloud is not None and asked is not None else ""
         flags.append(Flag("punctuation", PROBLEM if both else REVIEW, [a], text, why, {(a, b)}, text + "?"))
+    return flags
+
+
+# --------------------------------------------------------------------------
+def numbers(toks, caps, heard):
+    """Amounts that break the house standard: 200,000 / 1.5 MILLION / $50,000."""
+    flags, runs = [], []
+    for t in toks:                    # an amount can run across captions, but not across a pause
+        if runs and caps[t.cap].start - caps[runs[-1][-1].cap].end <= 1:
+            runs[-1].append(t)
+        else:
+            runs.append([t])
+    said = [(p, (h.start + h.end) / 2) for h in heard for p in re.split(r"[-\u2013]", h.text) if p]
+    for run in runs:
+        for a, want, why, sure in amounts.check([(t.text, _cap_time(t, caps)) for t in run], said):
+            part = run[a.start:a.end + 1]
+            shown = " ".join(t.text for t in part)
+            text = {"money": f"The audio says dollars here, so \u201c{shown}\u201d should be \u201c{want}\u201d.",
+                    "spelled": f"\u201c{shown}\u201d should be written in numbers: \u201c{want}\u201d.",
+                    "digits": f"\u201c{shown}\u201d should be written as \u201c{want}\u201d."}[why]
+            if not sure:
+                text += " It may not be meant as an exact amount, so check it."
+            flags.append(Flag("numbers", PROBLEM if sure else REVIEW, sorted({t.cap for t in part}), shown, text,
+                              {(t.cap, t.word) for t in part}, want))
     return flags
 
 
@@ -365,20 +392,31 @@ def _norm(k):
     return out
 
 
-UNIT = {"k": "thousand", "m": "million", "mm": "million", "b": "billion", "bn": "billion", "t": "trillion"}
+def _units(items, get_key, get_text, get_time):
+    """What is compared: (unit, first item, time, last item). An amount is one unit in any form, so
+    1.5 MILLION matches "a million and a half"."""
+    parts = [(amounts.plain(p), i) for i, x in enumerate(items) for p in re.split(r"[-\u2013]", get_text(x)) if p]
+    whole = {}
+    for a in amounts.find([p for p, _ in parts]):
+        whole[parts[a.start][1]] = (amounts.text(a.value), parts[a.end][1])
+    out, i = [], 0
+    while i < len(items):
+        if i in whole:
+            value, end = whole[i]
+            out.append((value, i, (get_time(items[i]) + get_time(items[end])) / 2, end))
+            i = end + 1
+        else:
+            out += [(u, i, get_time(items[i]), i) for u in _norm(get_key(items[i])) if u]
+            i += 1
+    return out
 
 
 def _same_amount(shown, said):
     """$30M for "30 million", or for just "30" when the speaker leaves the unit out."""
-    def split(x):
-        m = re.fullmatch(r"(\d+)([a-z]*)", "".join(x))
-        return m and (m[1], UNIT.get(m[2], m[2]))
-    a, b = split(shown), split(said)
-    return bool(a and b and a[0] == b[0] and a[1] in UNIT.values() and b[1] in ("", a[1]))
-
-
-def _units(items, get_key, get_time):
-    return [(u, i, get_time(x)) for i, x in enumerate(items) for u in _norm(get_key(x)) if u]
+    try:
+        return len(shown) == len(said) == 1 and amounts.same(float(shown[0]), float(said[0]))
+    except ValueError:
+        return False
 
 
 def align(cap, aud):
@@ -419,8 +457,8 @@ def audio_differences(toks, caps, heard):
     """Places where the captions and the speech differ. Returns raw differences."""
     def cap_time(t):
         return _cap_time(t, caps)
-    cu = _units(toks, lambda t: t.key, cap_time)
-    au = _units(heard, lambda h: re.sub(r"[-\u2013]", "", key(h.text)), lambda h: (h.start + h.end) / 2)
+    cu = _units(toks, lambda t: t.key, lambda t: t.text, cap_time)
+    au = _units(heard, lambda h: re.sub(r"[-\u2013]", "", key(h.text)), lambda h: h.text, lambda h: (h.start + h.end) / 2)
     if not cu or not au:
         return []
     whole = align(cu, au)
@@ -447,8 +485,11 @@ def audio_differences(toks, caps, heard):
             continue                              # only the spacing differs: OVER ADJUST / overadjust
         if _same_amount(c, a):
             continue
-        ct = [toks[cu[i][1]] for i in ci]
-        ah = [heard[k] for k in dict.fromkeys(au[j][1] for j in aj)]
+        units, k = (cu, ci[-1]) if ci else (au, aj[-1])
+        if (c or a) == ["a"] and not (c and a) and k + 1 < len(units) and units[k + 1][0][0].isdigit():
+            continue                              # A $1 MILLION QUESTION / "a million dollar question"
+        ct = [toks[k] for i in ci for k in range(cu[i][1], cu[i][3] + 1)]
+        ah = [heard[k] for k in dict.fromkeys(k for j in aj for k in range(au[j][1], au[j][3] + 1))]
         prob = min((h.prob for h in ah), default=1)
         if not c:
             j0, j1 = aj[0], aj[-1]
@@ -465,7 +506,7 @@ def audio_differences(toks, caps, heard):
                 kind = "missing"
             near = min(range(len(caps)), key=lambda x: max(caps[x].start - t, t - caps[x].end, 0))
             diffs.append(dict(kind=kind, cap="", audio=" ".join(h.text for h in ah), caps=[near], keys=set(),
-                              prob=prob, t=t, close=0, span=(au[j0][1], au[j1][1] + 1)))
+                              prob=prob, t=t, close=0, span=(au[j0][1], au[j1][3] + 1)))
             continue
         if not a:
             i0, i1 = ci[0], ci[-1]
@@ -479,7 +520,7 @@ def audio_differences(toks, caps, heard):
         ct = list({id(t): t for t in ct}.values())     # GONNA counts as two words in the match
         nxt = next((j for _, j in ops_after(b, whole) if j is not None), len(au))
         at = au[nxt][1] if nxt < len(au) else len(heard)
-        diffs.append(dict(span=(au[aj[0]][1], au[aj[-1]][1] + 1) if aj else (at, at), kind="extra" if not a else "different", cap=" ".join(t.text for t in ct),
+        diffs.append(dict(span=(au[aj[0]][1], au[aj[-1]][3] + 1) if aj else (at, at), kind="extra" if not a else "different", cap=" ".join(t.text for t in ct),
                           audio=" ".join(h.text for h in ah), caps=sorted({t.cap for t in ct}),
                           keys={(t.cap, t.word) for t in ct}, prob=prob, t=ct and cap_time(ct[0]),
                           close=fuzz.ratio("".join(c), "".join(a))))

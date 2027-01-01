@@ -6,7 +6,7 @@ import numpy as np
 from rapidfuzz import fuzz
 
 from .reader import Reading, changed, letter_mask, letters
-from .video import sample_bands
+from .video import sample_bands, sample_frames
 
 
 @dataclass
@@ -63,8 +63,57 @@ def _bright(img, mask):
 
 
 def read_captions(info, reader, cfg, progress=None):
+    cfg = {**cfg, "bands": find_bands(info, reader, cfg["bands"])}
     seen, stats = scan(info, reader, cfg, progress)
     return assemble(seen, stats, reader, 1 / cfg["sampling"]["frames_per_second"])
+
+
+def find_bands(info, reader, bands):
+    """The areas to read. Clients place captions at different heights, so a quick look through the
+    clip adds an area wherever captions are found outside the usual ones."""
+    bands = {k: tuple(v) for k, v in bands.items()}
+    top, bottom, tall, step = .38, .92, 340, 250
+    rate = min(1.5, 50 / max(1, info.duration))
+    found = []                       # (height of the line in the frame, its text)
+    for _, img in sample_frames(info, rate, top, bottom):
+        here = {}
+        for y in range(0, max(1, len(img) - 80), step):
+            part = img[y:y + tall]
+            if letter_mask(part)[1] == 0:
+                continue
+            for l in reader.read(part).lines:
+                if l.box[1] > 2 and l.box[3] < len(part) - 2:             # not cut off by this piece
+                    here[round((y + l.box[1]) / 20)] = (top + (y + (l.box[1] + l.box[3]) / 2) / info.work_h, letters(l.text))
+        found += here.values()
+    groups = []
+    for y, text in sorted(f for f in found if not any(a + .02 <= f[0] <= b - .02 for a, b in bands.values())):
+        if groups and y - groups[-1][-1][0] <= .02:
+            groups[-1].append((y, text))
+        else:
+            groups.append([(y, text)])
+    new = []
+    for g in groups:
+        # Captions keep changing; a logo or a sign does not.
+        if len({t for _, t in g}) >= 3:
+            a, b = g[0][0] - .05, g[-1][0] + .05
+            if new and a <= new[-1][1]:
+                new[-1][1] = b
+            else:
+                new.append([a, b])
+    for n, (a, b) in enumerate(new):
+        for k, (c, d) in list(bands.items()):       # two areas never read the same row
+            if c < b and d > a:
+                if (a + b) / 2 < (c + d) / 2:
+                    c = max(c, b)
+                else:
+                    d = min(d, a)
+                if d - c > .05:
+                    bands[k] = (c, d)
+                else:
+                    a, b = min(a, c), max(b, d)
+                    del bands[k]
+        bands[f"found {n + 1}"] = (max(0, a), min(1, b))
+    return bands
 
 
 def scan(info, reader, cfg, progress=None):

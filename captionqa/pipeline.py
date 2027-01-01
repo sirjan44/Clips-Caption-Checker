@@ -220,6 +220,8 @@ def run(path, cfg, reader, words, log=print, listener=None, progress=None, stop=
         log(f"  asking {model.name} to read the captions")
         read = step("Misheard words and grammar", lambda: (chk.scan(model, caps, words.names), model.name))
         flags += _scan_flags(read or [], caps, diffs, bool(res.heard))
+    if cfg.get("numbers", {}).get("house_standard", True):
+        flags += step("Numbers and money", lambda: (checks.numbers(toks, caps, res.heard), "200,000, 1.5 MILLION, $50,000")) or []
     style = cfg.get("punctuation", {})
     if style.get("no_full_stops"):
         flags += step("Full stops", lambda: (checks.full_stops(caps), "captions should have none")) or []

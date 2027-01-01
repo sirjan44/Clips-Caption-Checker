@@ -15,7 +15,7 @@ from rapidfuzz import fuzz
 
 CX = 540                 # captions are centered; frames are 1080 wide
 MIN_H, MAX_H = 30, 100   # caption letter height, px at 1080 wide
-WORD_GAP = 0.33          # gap / letter height that counts as a space
+WORD_GAP = 0.33          # gap / letter height that counts as a space; letters of one word are up to .31 apart
 PURE = 246               # caption fill is pure white; skin and shirts are mostly below
 
 
@@ -220,7 +220,11 @@ class Reader:
     def segments(cls, strip):
         """Words as separated by the visible gaps between letters: [(x0, x1)]."""
         h = strip.shape[0]
-        xs = np.flatnonzero(white(strip, cls.level(strip)).sum(axis=0) >= 2)
+        mask = white(strip, cls.level(strip))
+        out = cls._words(mask, h)
+        if out:
+            return out
+        xs = np.flatnonzero(mask.sum(axis=0) >= 2)
         if len(xs) == 0:
             return []
         out, start, prev = [], xs[0], xs[0]
@@ -231,6 +235,49 @@ class Reader:
             prev = x
         out.append((start, prev + 1))
         return [(int(a), int(b)) for a, b in out if b - a >= 0.12 * h]
+
+    @staticmethod
+    def _words(mask, h):
+        """Groups the letters into words by the gaps between them. Bright specks of the background,
+        such as a shirt pattern, are left out, and slanted (italic) text is straightened first."""
+        n, lab, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        keep = []
+        for i in range(1, n):
+            x, y, w, hh, area = (int(v) for v in st[i])
+            x, y, w, hh, fill = x / h, y / h, w / h, hh / h, area / (w * hh)
+            mark = (y <= .07 and .3 <= hh <= .48 and .1 <= w <= .32                          # apostrophe
+                    or y + hh >= .9 and .14 <= hh <= .42 and .1 <= w <= .36                  # . or ,
+                    or .35 <= y <= .65 and hh <= .25 and .2 <= w <= .7 and fill >= .8)       # hyphen
+            if hh >= .45 or area >= .08 * h * h or mark:
+                keep.append(i)
+        if sum(st[i, 3] >= .6 * h for i in keep) < 2:
+            return []
+
+        def spans(slant):
+            out = []
+            for i in keep:
+                x, y, w, hh = (int(v) for v in st[i, :4])
+                ys, xs = np.nonzero(lab[y:y + hh, x:x + w] == i)
+                lean = xs + x + slant * (ys + y)
+                out.append((lean.min(), lean.max() + 1, x, x + w))
+            return sorted(out)
+
+        def gaps(items):
+            out, end = [], items[0][1]
+            for a, b, _, _ in items[1:]:
+                out.append(a - end)
+                end = max(end, b)
+            return out
+        room = {k: sum(g for g in gaps(spans(k)) if g > 0) for k in (0, .18, .21)}
+        best = max(room, key=room.get)
+        items = spans(best if room[best] >= 1.25 * room[0] else 0)
+        words = [[items[0][2], items[0][3]]]
+        for g, (_, _, a, b) in zip(gaps(items), items[1:]):
+            if g >= WORD_GAP * h:
+                words.append([a, b])
+            else:
+                words[-1] = [min(words[-1][0], a), max(words[-1][1], b)]
+        return [(a, b) for a, b in words if b - a >= .12 * h]
 
     @classmethod
     def clean(cls, image, box, seg):
